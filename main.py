@@ -158,7 +158,7 @@ def retrieve_documents(args):
                     }
                 }
             }
-        elif args.run_id == "run-1":
+        elif args.run_id == "run-1" or args.run_id == "run-2" and args.language == "cs":
             search_body = {
                 "query": {
                     "bool": {
@@ -194,43 +194,7 @@ def retrieve_documents(args):
                     }
                 }
             }
-        # elif args.run_id == "run-2":
-        #     search_body = {
-        #         "query": {
-        #             "bool": {
-        #                 "should": [
-        #                     # 1. Base Recall: Searches the stemmed 'text' field
-        #                     {
-        #                         "match": {
-        #                             "text": {
-        #                                 "query": query_title
-        #                             }
-        #                         }
-        #                     },
-        #                     # 2. Precision Boost: Searches the unstemmed 'text.exact' field
-        #                     {
-        #                         "match": {
-        #                             "text_raw": {
-        #                                 "query": query.title, # use raw title for exact match
-        #                                 "boost": args.exact_boost
-        #                             }
-        #                         }
-        #                     },
-        #                     # 3. Phrase Boost: Looks for words next to each other
-        #                     {
-        #                         "match_phrase": {
-        #                             "text": {
-        #                                 "query": query_title,
-        #                                 "slop": args.phrase_bust[0],
-        #                                 "boost": args.phrase_bust[1]
-        #                             }
-        #                         }
-        #                     }
-        #                 ]
-        #             }
-        #         }
-        #     }
-        elif args.run_id == "run-2":
+        elif args.run_id == "run-2" and args.language == "en":
             if args.language == "cs":
                 # t = 5
                 # d = 1
@@ -271,14 +235,14 @@ def retrieve_documents(args):
                                 }
                             },
                             # 2. Precision Boost: Searches the unstemmed 'text.exact' field
-                            # {
-                            #     "match": {
-                            #         "text_raw": {
-                            #             "query": query.title, # use raw title for exact match
-                            #             "boost": args.exact_boost
-                            #         }
-                            #     }
-                            # },
+                            {
+                                "match": {
+                                    "text_raw": {
+                                        "query": query.title,
+                                        "boost": args.exact_boost # 0 by default
+                                    }
+                                }
+                            },
                             # 3. Phrase Boost: Looks for words next to each other
                             {
                                 "match_phrase": {
@@ -313,22 +277,19 @@ def retrieve_documents(args):
             }
 
         # ==========================================
-        # l (PRF) MODULE
+        # PRF MODULE
         # ==========================================
         if args.use_prf:
             k = args.prf_parameters[0]
             m = args.prf_parameters[1]
             beta = args.prf_parameters[2]
-            # k = 3
-            # m = 20
-            # beta = 0.25
 
-            # PASS 1: Execute the initial search to get the top 3 documents
+            # Execute the initial search to get the top `k` documents
             pass1_response = es.search(index=args.index_name, size=k, query=search_body["query"])
             top_docs = pass1_response["hits"]["hits"]
             
             if top_docs:
-                # Extract all lemmatized text from these top 3 documents
+                # Extract all lemmatized text from these top `k` documents
                 prf_text = " ".join([doc["_source"]["text_raw"] for doc in top_docs])
                 prf_text = process_text(prf_text, args.language) # Apply same preprocessing to PRF text
                 prf_tokens = prf_text.split()
@@ -342,7 +303,7 @@ def retrieve_documents(args):
                     if len(t) > 2 and not t.isnumeric() and t not in query_tokens
                 ]
                 
-                # Get the 5 most frequent new terms
+                # Get the `m` most frequent new terms
                 expansion_terms = [term for term, count in Counter(candidate_tokens).most_common(m)]
                 expansion_string = " ".join(expansion_terms)
                 
@@ -374,13 +335,6 @@ def retrieve_documents(args):
             if args.run_id == "run-1":
                 model_inputs = [[query.title, doc_text] for doc_text in candidate_texts]
             elif args.run_id == "run-2":
-                # model_inputs = [[query.title + " " + query.desc, doc_text] for doc_text in candidate_texts]
-                # print("=============")
-                # print(f"{query.title + query.desc}")
-                # print("---------------------------")
-                # print(f"{query.title + ' ' + query.desc}")
-                # print("=============")
-                # model_inputs = [[query.title + query.desc, doc_text] for doc_text in candidate_texts]
                 model_inputs = [[query.title + query.desc, doc_text] for doc_text in candidate_texts]
 
             
@@ -392,31 +346,13 @@ def retrieve_documents(args):
 
                 scores_path = os.path.join("saves", "scores", args.run_id, args.language, query.num, docno, "score.npy")
 
-                if False:
-                # if os.path.exists(scores_path):
+                # if False:
+                if os.path.exists(scores_path):
                     scores[i] = np.load(scores_path)
                 else:
-                    scores[i] = reranker.compute_score([input])[0] # Compute score for this single (query, doc) pair
+                    scores[i] = reranker.compute_score([input])[0]
                     os.makedirs(os.path.dirname(scores_path), exist_ok=True)
                     np.save(scores_path, scores[i])
-
-
-            # scores_path = os.path.join("saves", "scores", args.run_id, args.language, query.num, f"{}_scores.npy")
-            # if not os.path.exists(scores_path):
-            #     print(scores_path)
-            #     scores = reranker.compute_score(model_inputs)
-
-            #     os.makedirs(os.path.dirname(scores_path), exist_ok=True)
-            #     print(scores_path)
-            #     np.save(scores_path, scores)
-            # else:
-            #     scores = np.load(scores_path)
-
-            # scores = []
-            # for input in tqdm.tqdm(model_inputs):
-            #     scores.append(reranker.compute_score(input)[0])
-
-            # print(scores)
             
             # Sort and write
             scored_docs = list(zip(candidate_docnos, scores))
@@ -484,7 +420,7 @@ def init(args):
     if args.run_id == "run-0":
         print("Using run-0 settings from config/run0.json for strict evaluation.")
         args.config = "config/run0.json"
-    elif args.run_id == "run-1":
+    elif args.run_id == "run-1" or args.run_id == "run-2" and args.language == "cs":
     
         args.config = f"config/run1_{args.language}.json"
 
@@ -504,64 +440,64 @@ def init(args):
             args.phrase_bust = (6, 1.5) # (slop, boost)
             args.prf_parameters = (5, 10, 1.0) # (k, m, beta)
  
+        if args.use_reranker:
+            device = "cuda" if torch.cuda.is_available() else "cpu"
+            reranker_model = "BAAI/bge-reranker-v2-m3"
+            reranker = FlagReranker(reranker_model, use_fp16=True, device=device)
+    elif args.run_id == "run-2":
+        # args.use_reranker = True
+        
+        args.config = f"config/run1_{args.language}.json"
+
+        args.lemmatization_both = True
+        # args.use_prf = True
+
+
+        if args.language == "en":
+            print("Using run-2 settings from config/run1.json for English language.")
+            args.config = "config/run1_en.json"
+            # args.phrase_bust = (6, 0.5) # (slop, boost)
+            # args.prf_parameters = (10, 20, 0.1) # (k, m, beta)
+
+        elif args.language == "cs":
+            print("Using run-2 settings from config/run1_cs.json for Czech language.")
+            args.config = "config/run1_cs.json"
+            # args.phrase_bust = (6, 1.5) # (slop, boost)
+            # args.prf_parameters = (5, 10, 1.0) # (k, m, beta)
+            #  args.prf_parameters = (3, 20, 0.25) # (k, m, beta)
+        
+        
+            
+            # args.phrase_bust = (6, 0.5) # (slop, boost)
+        
         if args.use_reranker:
             device = "cuda" if torch.cuda.is_available() else "cpu"
             reranker_model = "BAAI/bge-reranker-v2-m3"
             reranker = FlagReranker(reranker_model, use_fp16=True, device=device)
     # elif args.run_id == "run-2":
-    #     # args.use_reranker = True
-        
+    
     #     args.config = f"config/run1_{args.language}.json"
 
     #     args.lemmatization_both = True
-    #     # args.use_prf = True
-
+    #     args.exact_boost = 0
+    #     args.use_prf = True
 
     #     if args.language == "en":
-    #         print("Using run-2 settings from config/run1.json for English language.")
-    #         args.config = "config/run1_en.json"
-    #         # args.phrase_bust = (6, 0.5) # (slop, boost)
-    #         # args.prf_parameters = (10, 20, 0.1) # (k, m, beta)
+    #         print("Using run-1 settings from config/run1.json for English language.")
+    #         args.use_reranker = False
+    #         args.phrase_bust = (6, 0.5) # (slop, boost)
+    #         args.prf_parameters = (10, 20, 0.1) # (k, m, beta)
 
-    #     elif args.language == "cs":
-    #         print("Using run-2 settings from config/run1_cs.json for Czech language.")
-    #         args.config = "config/run1_cs.json"
-    #         # args.phrase_bust = (6, 1.5) # (slop, boost)
-    #         # args.prf_parameters = (5, 10, 1.0) # (k, m, beta)
-    #         #  args.prf_parameters = (3, 20, 0.25) # (k, m, beta)
-        
-        
-            
-    #         # args.phrase_bust = (6, 0.5) # (slop, boost)
-        
+    #     if args.language == "cs":
+    #         print("Using run-1 settings from config/run1_cs.json for Czech language.")
+    #         args.use_reranker = True
+    #         args.phrase_bust = (6, 1.5) # (slop, boost)
+    #         args.prf_parameters = (5, 10, 1.0) # (k, m, beta)
+ 
     #     if args.use_reranker:
     #         device = "cuda" if torch.cuda.is_available() else "cpu"
     #         reranker_model = "BAAI/bge-reranker-v2-m3"
     #         reranker = FlagReranker(reranker_model, use_fp16=True, device=device)
-    elif args.run_id == "run-2":
-    
-        args.config = f"config/run1_{args.language}.json"
-
-        args.lemmatization_both = True
-        args.exact_boost = 0
-        args.use_prf = True
-
-        if args.language == "en":
-            print("Using run-1 settings from config/run1.json for English language.")
-            args.use_reranker = False
-            args.phrase_bust = (6, 0.5) # (slop, boost)
-            args.prf_parameters = (10, 20, 0.1) # (k, m, beta)
-
-        if args.language == "cs":
-            print("Using run-1 settings from config/run1_cs.json for Czech language.")
-            args.use_reranker = True
-            args.phrase_bust = (6, 1.5) # (slop, boost)
-            args.prf_parameters = (5, 10, 1.0) # (k, m, beta)
- 
-        if args.use_reranker:
-            device = "cuda" if torch.cuda.is_available() else "cpu"
-            reranker_model = "BAAI/bge-reranker-v2-m3"
-            reranker = FlagReranker(reranker_model, use_fp16=True, device=device)
 
     else:
         print("Unknown run_id.")
