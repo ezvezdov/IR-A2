@@ -11,6 +11,20 @@ wheels/
 
 documents_cs/
 documents_en/
-docuements_cs.lst
-docuements_en.lst
+eval/
+elasticsearch*
+saves/
+utils/
+
+topics-train_en.xml
+topics-train_cs.xml
+topics-test_cs.xml
+topics-test_en.xml
+documents_cs.lst
+documents_en.lst
+topics-train.lst
+topics-test.lst
+qrels-train_en.txt
+qrels-train_cs.txt
+
 
