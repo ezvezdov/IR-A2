@@ -1,0 +1,40 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "analysis": {
+      "tokenizer": {
+        "run0_unicode_tokenizer": {
+          "type": "pattern",
+          "pattern": "[^\\p{L}\\p{N}]+"
+        }
+      },
+      "analyzer": {
+        "main_analyzer": {
+          "type": "custom",
+          "tokenizer": "run0_unicode_tokenizer",
+          "filter": [] 
+        }
+      }
+    },
+    "similarity": {
+      "run0_similarity": {
+        "type": "scripted",
+        "script": {
+          "source": "double tf = doc.freq; double norm = 1.0 / Math.sqrt(doc.length); return tf * norm;"
+        }
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "docno": {
+        "type": "keyword"
+      },
+      "text": {
+        "type": "text",
+        "analyzer": "main_analyzer",
+        "similarity": "run0_similarity"
+      }
+    }
+  }
+}

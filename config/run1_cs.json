@@ -1,0 +1,60 @@
+{
+  "settings": {
+    "number_of_shards": 1,
+    "analysis": {
+      "filter": {
+        "czech_stop": {
+          "type": "stop",
+          "stopwords": "_czech_"
+        },
+        "czech_stemmer": {
+          "type": "stemmer",
+          "language": "czech"
+        }
+      },
+      "analyzer": {
+        "sota_analyzer": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase",
+            "czech_stemmer"
+          ]
+        },
+        "exact_analyzer": {
+          "type": "custom",
+          "tokenizer": "standard",
+          "filter": [
+            "lowercase"
+          ]
+        }
+      }
+    },
+    "similarity": {
+      "tuned_bm25": {
+        "type": "BM25",
+        "k1": 1.7,
+        "b": 0.5
+      }
+    }
+  },
+  "mappings": {
+    "properties": {
+      "docno": {
+        "type": "keyword"
+      },
+      "text": {
+        "type": "text",
+        "analyzer": "sota_analyzer",
+        "similarity": "tuned_bm25",
+        "fields": {
+          "exact": {
+            "type": "text",
+            "analyzer": "exact_analyzer",
+            "similarity": "tuned_bm25"
+          }
+        }
+      }
+    }
+  }
+}
