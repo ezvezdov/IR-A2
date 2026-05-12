@@ -1,0 +1,710 @@
+\documentclass[a4paper, 12pt]{article}
+
+
+% Packages
+\usepackage[utf8]{inputenc}   % Encoding
+\usepackage[T1]{fontenc}      % Font encoding
+\usepackage{amsmath, amssymb} % Math packages
+\usepackage{graphicx}         % For including images
+\usepackage{hyperref}         % For hyperlinks
+\usepackage{geometry}         % Page layout
+\usepackage{placeins}         % \FloatBarrier
+\usepackage{float}            % H
+\usepackage{xcolor}
+
+\geometry{a4paper, margin=1in}
+
+% Document information
+\title{A2 - Information Retrieval Frameworks}
+\author{Yauheni Zviazdou}
+\date{May 11, 2026}
+
+\begin{document}
+
+% Title section
+\maketitle
+
+\section{Introduction}
+
+This report details the implementation and evaluation of an experimental Information Retrieval system based on ElasticSearch\cite{elasticsearch} frameworks for information retrieval.
+The system is designed to rank documents according to their relevance to specific topics using \texttt{FlagEmbedding}\cite{xiao2024cpack} library.
+It supports both English and Czech test collections and experiments with various text preprocessing techniques, reranking, pseudo-relevance feedback.
+
+\section{System Architecture Overview}
+
+The system is implemented in Python with ElasticSearch\cite{elasticsearch} framework and reranking of retrieved documents using neural-network models.
+It operates entirely via the command line.
+
+\subsection{System Capabilities}
+
+The system supports the following features:
+\begin{itemize}
+    \item \textbf{Text preprocessing techniques}: lemmatization (using MorphoDiTa tagger\cite{strakova14} and Simplelemma\cite{barbaresi_simplemma} lemmatizer), case folding, stopword removal.
+    \item \textbf{Pseudo-relevance feedback}: Rocchio algorithm for query expansion based on the top retrieved documents.
+    \item \textbf{Reranking}: Neural-network based reranking using pre-trained transformer models (e.g., BERT) via \texttt{FlagEmbedding}\cite{xiao2024cpack} library to refine the initial retrieval results.
+    \item \textbf{Query expansion}: phrase match boosting, exact words (wihtout lemmatization/stemming) boosting.
+\end{itemize}
+
+
+\subsection{Project structure}
+
+The project codebase is systematically structured into the following core components and configuration files:
+\begin{itemize}
+    \item \textbf{\texttt{run}}: Serves as the primary executable entry point for the system. It handles command-line argument parsing, environment initialization, and orchestrates the end-to-end retrieval pipeline.
+    \item \textbf{\texttt{main.py}}: Encapsulates the core algorithmic logic. It is responsible for constructing index, retrieving documents and ranking documents against the provided queries.
+    \item \textbf{\texttt{parser.py}}: Manages the ingestion and preprocessing of structured input data. This includes parsing TREC-formatted topic files and extracting relevant textual content from the SGML-based English and Czech document collections.
+    \item \textbf{\texttt{Makefile}}: Automates the project build process, streamlining environment setup and ensuring consistent execution.
+    \item \textbf{\texttt{download\_external.sh}}: An automation script designated for acquiring requisite external assets, including ElasticSearch, MorphoDiTa tagger models, document and query collections, linguistic databases, and \texttt{trec\_eval} tool.
+    \item \textbf{\texttt{requirements.txt}}: Defines the necessary Python runtime dependencies to guarantee a reproducible execution environment.
+    \item \textbf{\texttt{README.md}}: Provides documentation, detailing system prerequisites, build instructions, and guidelines for reproducing the experimental runs.
+    \item \textbf{\texttt{config/*.json}}: Configs for ElasticSearch.
+\end{itemize}
+
+
+\noindent The core operational workflow of the system is driven by two primary functions in \texttt{main.py}:
+\begin{itemize}
+    \item \textbf{\texttt{init\_index(args)}}: Manages the construction \& saving of the inverted index from the document collection. It also includes built-in functionality to load a pre-computed index from persistent storage to expedite iterative experimentation.
+    \item \textbf{\texttt{retrieve\_documents(args)}}: Executes the query evaluation and retrieval phase. It computes the vector space similarities between the formulated queries and the indexed documents to generate a ranked list of relevant results.
+\end{itemize}
+
+
+
+\section{Building and Execution Instructions}
+
+\subsection{Building}
+
+Download the source code and navigate to the project directory.
+Then, run \texttt{make} to build the project.
+
+\textbf{Disclaimer} : the build process primarily involves setting up the Python environment and downloading necessary external resources, rather than traditional compilation.
+
+\subsection{Execution}
+The system operates via the command line using the \texttt{run} script.
+The script accepts various arguments to specify the input files, output file, and configuration options for the retrieval process.
+
+\subsubsection{Example of use}
+\begin{verbatim}
+    ./run -q topics.xml -d documents.lst -r run -o sample.res
+\end{verbatim}
+
+\newpage 
+\subsection{Arguments and Descriptions}
+
+
+\begin{table}[htbp]
+\centering
+% \renewcommand{\arraystretch}{1.3}
+\begin{tabular}{|l|p{10cm}|}
+\hline
+\textbf{Argument} & \textbf{Description} \\
+\hline
+\texttt{-q} & \textbf{Required}. A file including topics in the TREC format (.xml file). \\ \hline
+\texttt{-d} & \textbf{Required}. A file including document filenames (.lst file). \\ \hline
+\texttt{-r} & \textbf{Required}. A string identifying the experiment run. \\ \hline
+\texttt{-o} & \textbf{Required}. The output file for retrieval results (.res file). \\ \hline
+\texttt{{-}{-}top\_k} & Number of top documents to retrieve for each query. (Default: 1000) \\ \hline
+\texttt{{-}{-}lemmatization\_simplelemma} & Flag to lemmatize tokens using the Simplelemma lemmatizer. \\ \hline
+\texttt{{-}{-}lemmatization\_morphodita} & Flag to lemmatize tokens using the MorphoDiTa tagger. \\ \hline
+\texttt{{-}{-}lemmatization\_both} & Flag to lemmatize tokens using the MorphoDiTa and Simplelemma. \\ \hline
+\texttt{{-}{-}use\_reranker} & Flag to use Neural-Network-based reranker. \\ \hline
+\texttt{{-}{-}use\_saved\_index} & Flag to use existing ElasticSearch index. \\ \hline
+\texttt{{-}{-}use\_prf} & Flag to use Pseudo Relevance Feedback. \\ \hline
+\texttt{{-}{-}prf\_parameters} & Parameters of Pseudo Relevance Feedback, tuple of (k, m, beta) where k is the number of top documents to consider for PRF, m is the number of expansion terms to add, beta is the boost parameter. \\ \hline
+\texttt{{-}{-}phrase\_boost} & Flag to use boosting of query's phrase matching with document text. \\ \hline
+\texttt{{-}{-}exact\_boost} & Flag to use boosting of exact (not lemmatized/stemmed) query text. \\ \hline
+\texttt{{-}{-}query\_fields\_boost} & Use different boosts for different query fields (title, description, narrative). Tuple of 3 numbers representing the boost for each field. \\ \hline
+\hline
+\end{tabular}
+\caption{Command-line arguments and descriptions for \texttt{run}}
+\label{tab:main_args}
+\end{table}
+
+\newpage
+
+\section{Experiments Setups}
+
+\subsection{Run-0 Setup (Baseline) }
+
+The run-0 setup serves as a baseline for evaluating the performance of the retrieval system.
+
+Settings for run-0:
+\begin{itemize}
+    \item \textbf{tokenization}: whitespace+punctuation
+    \item \textbf{class equivalence}: no
+    \item \textbf{removing stopwords}: no
+    \item \textbf{query construction}: all words from ”title”
+    \item \textbf{term weighting}: natural
+    \item \textbf{document frequency weighting}: none
+    \item \textbf{vector normalization}: cosine
+    \item \textbf{similarity measurement}: cosine
+    \item \textbf{relevance feedback}: none
+    \item \textbf{query expansion}: none
+\end{itemize}
+
+This setup can be executed using the following command:
+\begin{verbatim}
+    ./run -q topics.xml -d documents.lst -r run-0 -o run-0.res
+\end{verbatim}
+
+\subsection{Run-1 Setup (Constrained)}
+
+The run-1 setup applies a series of preprocessing and weighting techniques to enhance the retrieval performance while adhering to the constraints specified in the assignment.
+
+Settings for run-1:
+\subsubsection{English collection}
+\begin{itemize}
+    \item \textbf{tokenization}: whitespace+punctuation
+    \item \textbf{class equivalence}: case folding, ascii folding, lemmatization (MorphoDiTa $\rightarrow$ Simplelemma) $\rightarrow$ Stemming (Snowball).
+    \item \textbf{removing stopwords}: Yes (Elastic Search built-in).
+    \item \textbf{query construction}: Topic titles only.
+    \item \textbf{retrieval model}: Okapi BM25 ($k = 1.1$, $b = 0.6$).
+    \item \textbf{relevance feedback}: Pseudo Relevance Feedback ($k = 10$, $b = 20$, $\texttt{boost} = 0.1$).
+    \item \textbf{query expansion}: Additional scores for phrase matching ($\texttt{slop} = 6, \texttt{boost} = 0.5$).
+    \item \textbf{results reranking}: No.
+\end{itemize}
+
+\subsubsection{Czech collection}
+\begin{itemize}
+    \item \textbf{tokenization}: whitespace+punctuation
+    \item \textbf{class equivalence}: case folding, lemmatization (MorphoDiTa $\rightarrow$ Simplelemma) $\rightarrow$ Stemming (Porter).
+    \item \textbf{removing stopwords}: No.
+    \item \textbf{query construction}: Topic titles only.
+    \item \textbf{retrieval model}: Okapi BM25 ($k = 1.7$, $b = 0.5$).
+    \item \textbf{relevance feedback}: Pseudo Relevance Feedback ($k = 5$, $b = 10$, $\texttt{boost} = 1.0$).
+    \item \textbf{query expansion}: Additional scores for phrase matching ($\texttt{slop} = 6, \texttt{boost} = 1.5$).
+    \item \textbf{results reranking}: Yes (using \texttt{BAAI/bge-reranker-v2-m3}\cite{chen2024bge}).
+\end{itemize}
+
+This setup can be executed using the following command:
+\begin{verbatim}
+    ./run -q topics.xml -d documents.lst -r run-1 -o run-1.res
+\end{verbatim}
+
+\subsection{Run-2 Setup (Unconstrained)}
+
+The run-2 setup additionally utilizes query's description and narrative fields for query construction.
+
+\subsubsection{English collection}
+\begin{itemize}
+    \item \textbf{tokenization}: whitespace+punctuation
+    \item \textbf{class equivalence}: case folding, ascii folding, lemmatization (MorphoDiTa $\rightarrow$ Simplelemma) $\rightarrow$ Stemming (Snowball).
+    \item \textbf{removing stopwords}: Yes (Elastic Search built-in).
+    \item \textbf{query construction}: Topic titles, description and narrative fields (with scaling 3.5/2.0/1.0).
+    \item \textbf{retrieval model}: Okapi BM25 ($k = 1.1$, $b = 0.6$).
+    \item \textbf{relevance feedback}: None.
+    \item \textbf{query expansion}: None.
+    \item \textbf{results reranking}: No.
+\end{itemize}
+
+\subsubsection{Czech collection}
+\begin{itemize}
+    \item \textbf{tokenization}: whitespace+punctuation
+    \item \textbf{class equivalence}: case folding, lemmatization (MorphoDiTa $\rightarrow$ Simplelemma) $\rightarrow$ Stemming (Porter).
+    \item \textbf{removing stopwords}: No.
+    \item \textbf{query construction}: Topic titles only.
+    \item \textbf{retrieval model}: Okapi BM25 ($k = 1.7$, $b = 0.5$).
+    \item \textbf{relevance feedback}: Pseudo Relevance Feedback ($k = 5$, $b = 10$, $\texttt{boost} = 1.0$).
+    \item \textbf{query expansion}: Additional scores for phrase matching ($\texttt{slop} = 6, \texttt{boost} = 1.5$).
+    \item \textbf{results reranking}: Yes (using \texttt{BAAI/bge-reranker-v2-m3} with topic title + description fields).
+\end{itemize}
+
+This setup can be executed using the following command:
+\begin{verbatim}
+    ./run -q topics.xml -d documents.lst -r run-2 -o run-2.res
+\end{verbatim}
+
+\section{Results and \texttt{Run-0} $\rightarrow$ \texttt{Run-1} Evolution}
+
+We conducted a series of experiments to evaluate the performance of the retrieval system under different configurations.
+The results are presented in terms of Mean Average Precision (MAP) for both English and Czech collections.
+The primary objective of these experiments was to iteratively improve retrieval performance through the systematic application of various IR techniques.
+
+\subsection{Initial setup (Run-0)}
+
+The initial run-0 setup, which serves as a baseline, achieved MAP scores of 0.0411 for the English collection and 0.0596 for the Czech collection.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}[t]{p{3cm}ccccccc} 
+        \hline
+        
+        \textbf{Setup} & \multicolumn{3}{c}{\textbf{English}} & \multicolumn{3}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & relative docs (\%) & MAP & P@5 & relative docs (\% )\\ 
+        \hline
+        \texttt{Run-0} & 0.0635 & 0.1120 & 37 & 0.0535 & 0.0800 & 27 \\
+        \hline
+        
+    \end{tabular}
+    \caption{Initial setup (Run-0) results.}
+    \label{tab:run0_results}
+\end{table}
+
+\subsection{Initial improvements}
+
+To improve the retrieval performance, we changed retrieval model to Okapi BM25 (with default parameters $k = 1.2$, $b = 0.75$).
+Initial config for query processing was set to:
+\begin{itemize}
+    \item Search for query title with \texttt{boost}=1.0.
+    \item Boosting for exact matching (without lemmatization/stemming) with \texttt{boost}=2.0.
+    \item Phrase matching with \texttt{boost}=3 and \texttt{slop}=5.
+\end{itemize}
+
+After applying these changes, we achieved significant improvements in MAP scores for both English and Czech collections, as shown in Table~\ref{tab:initial_improvements}.
+
+We also tried case folding, stopwords removal and number normalization, resulting are shown in the Table~\ref{tab:initial_improvements}.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lcccc} 
+        \hline
+        
+        \textbf{Approach} & \multicolumn{2}{c}{\textbf{English}} & \multicolumn{2}{c}{\textbf{Czech}}\\ 
+        & MAP & P@5 & MAP & P@5 \\ 
+        \hline
+        \texttt{Run-0} & 0.0635 & 0.1120 & 0.0535 & 0.0800 \\
+        + BM25      & 0.1865 & 0.2720 & 0.1775 & 0.2640\\
+        + lowercase & 0.3100 & 0.4000 & \textbf{0.2636} & 0.3200\\
+        + stopwords & \textbf{0.3174} & 0.4000 & \textcolor{red}{0.2586} & 0.3360\\
+        + number normalization & 0.3174 & 0.4000 & 0.2636 & 0.3200\\
+        \hline
+    \end{tabular}
+    \caption{Initial improvements by applying BM25, case folding, stopwords removal and number normalization.}
+    \label{tab:initial_improvements}
+\end{table}
+
+Observations from the initial improvements:
+\begin{itemize}
+    \item BM25 and Case folding significantly improved the results for both English and Czech.
+    \item Stopwords removal helped just for English, but not for Czech, so it was not used in the final setup for Czech.
+    \item Number normalization did not improve the results for both English and Czech, so we decided to not use it in the final setup.
+\end{itemize}
+
+\subsection{Stemming and lemmatization}
+
+We conducted a series of experiments with different stemming and lemmatization techniques, as shown in the Table~\ref{tab:preprocessing}.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccccc} 
+        \hline
+        
+        \textbf{Approach} & \multicolumn{2}{c}{\textbf{English}} & \multicolumn{2}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & MAP & P@5 \\ 
+        \hline
+        + Porter stemmer & 0.3315 & 0.4160 & 0.3083 & 0.3760 \\
+        + Snowball stemmer & 0.3371 & 0.4240 & -- & -- \\
+        + Porter $\rightarrow$ Snowball & 0.3330 & 0.4240 & -- & -- \\
+        + Hunspell & 0.3299 & 0.4080 & 0.3046 & 0.3760 \\
+        + Simplelemma lemmatizer & 0.3663 & 0.4400 & 0.3099 & 0.4000 \\
+        + MorphoDiTa lemmatizer & 0.3678 & 0.4400 & 0.3148 & 0.3680 \\
+        + MorphoDiTa $\rightarrow$ Snowball & 0.3739 & 0.4480 & -- & -- \\
+        + MorphoDiTa $\rightarrow$ Porter & 0.3711 & 0.4480 & 0.3288 & 0.3920 \\
+        + MorphoDiTa $\rightarrow$ Simplelemma & 0.3726 & 0.4640 & 0.3437 & 0.4080 \\
+        + MorphoDiTa $\rightarrow$ Simplelemma $\rightarrow$ Porter & 0.3737 & 0.4560 & \textbf{0.3497} & 0.4240 \\
+        + MorphoDiTa $\rightarrow$ Simplelemma $\rightarrow$ Snowball & \textbf{0.3765} & 0.4560 & -- & -- \\
+        \hline
+    \end{tabular}
+    \caption{Stemming and lemmatization techniques.}
+    \label{tab:preprocessing}
+\end{table}
+
+The best performing technique for English collection was MorphoDiTa $\rightarrow$ Simplelemma $\rightarrow$ Snowball, and the best for Czech was MorphoDiTa $\rightarrow$ Simplelemma $\rightarrow$ Porter.
+We will use these techniques in the final setup.
+
+\subsection{ASCII folding}
+ASCII folding is a technique that converts accented characters to their unaccented equivalents, which can help improve retrieval performance by reducing the variability of terms in the index.
+We conducted  an experiment to evaluate the impact of ASCII folding on retrieval performance, as shown in the Table~\ref{tab:asciifolding}.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{p{5cm}ccccc} 
+        \hline
+        
+        \textbf{Approach} & \multicolumn{2}{c}{\textbf{English}} & \multicolumn{2}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & MAP & P@5 \\ 
+        \hline
+        without \texttt{asciifolding} & 0.3765 & 0.4560 & \textbf{0.3497} & 0.4240 \\
+        + \texttt{asciifolding} & \textbf{0.3823} & 0.4640 & \textcolor{red}{0.3492} & 0.4160 \\
+        \hline
+    \end{tabular}
+    \caption{Impact of ASCII folding on retrieval performance}
+    \label{tab:asciifolding}
+\end{table}
+
+\subsection{BM25 grid search}
+
+We conducted a grid search to optimize the parameters of the BM25 retrieval model.
+The parameters $k$ and $b$ were varied across a range of values to identify the optimal configuration for both English and Czech collections.
+Results of the grid search are shown in the Table~\ref{tab:bm25_parameters}.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccc} 
+        \hline
+        \textbf{Parameters} & \multicolumn{1}{c}{\textbf{English}} & \multicolumn{1}{c}{\textbf{Czech}} \\ 
+        & MAP &  MAP \\ 
+        \hline
+
+        \texttt{k=0.2, b=0.3} & 0.3693  & 0.3352  \\
+        \texttt{k=0.2, b=0.5} & 0.3683  & 0.3358  \\
+        \texttt{k=0.2, b=0.75} & 0.3707 & 0.3347  \\
+        \texttt{k=0.2, b=0.9} & 0.3666  & 0.3194  \\
+        \texttt{k=0.2, b=1.0} & 0.3650  & 0.3147  \\
+        \texttt{k=0.5, b=0.3} & 0.3722  & 0.3411  \\
+        \texttt{k=0.5, b=0.3} & 0.3742  & 0.4560  \\
+        \texttt{k=0.5, b=0.75} & 0.3787 & 0.3395  \\
+        \texttt{k=0.5, b=0.9} & 0.3712  & 0.3264  \\
+        \texttt{k=0.5, b=1.0} & 0.3685  & 0.3221  \\
+        \texttt{k=0.8, b=0.3} & 0.3775  & 0.3444  \\
+        \texttt{k=0.8, b=0.5} & 0.3838  & 0.3488  \\
+        \texttt{k=0.8, b=0.75} & 0.3828 & 0.3460  \\
+        \texttt{k=0.8, b=0.9} & 0.3736  & 0.3300  \\
+        \texttt{k=0.8, b=1.0} & 0.3675  & 0.3233  \\
+        \texttt{k=1.2, b=0.3} & 0.3781  & 0.3487  \\
+        \texttt{k=1.2, b=0.5} & 0.3865  & 0.3527  \\
+        \texttt{k=1.2, b=0.75} & 0.3823 & 0.3497  \\
+        \texttt{k=1.2, b=0.9} & 0.3675  & 0.3291  \\
+        \texttt{k=1.2, b=1.0} & 0.3596  & 0.3196  \\
+        \texttt{k=1.5, b=0.3} & 0.3735  & 0.3489  \\
+        \texttt{k=1.5, b=0.5} & 0.3841  & 0.3539  \\
+        \texttt{k=1.5, b=0.75} & 0.3778 & 0.3456  \\
+        \texttt{k=1.5, b=0.9} & 0.3632  & 0.3256  \\
+        \texttt{k=1.5, b=1.0} & 0.3567  & 0.3156  \\
+        \hline        
+    \end{tabular}
+    \hfill%
+    \begin{tabular}[t]{lccccc}
+        \hline
+        \textbf{Parameters} & \multicolumn{1}{c}{\textbf{English}} & \multicolumn{1}{c}{\textbf{Czech}}  \\
+        & MAP &  MAP \\ 
+        \hline
+
+        \texttt{k=2.0, b=0.3} & 0.3698  & 0.3485  \\
+        \texttt{k=2.0, b=0.5} & 0.3772  & 0.3541  \\
+        \texttt{k=2.0, b=0.75} & 0.3721 & 0.3424  \\
+        \texttt{k=2.0, b=0.9} & 0.3606  & 0.3221  \\
+        \texttt{k=2.0, b=1.0} & 0.3506  & 0.3095  \\
+        \texttt{k=1.2, b=0.4} & 0.3805  & -- \\
+        \texttt{k=1.2, b=0.6} & 0.3901  & -- \\
+        \texttt{k=1.2, b=0.55} & 0.3898 & -- \\
+        \texttt{k=1.2, b=0.65} & 0.3875  & -- \\
+        \texttt{k=1.1, b=0.4} & 0.3825   & -- \\
+        \texttt{k=1.1, b=0.5} & 0.3882   & -- \\
+        \texttt{k=1.1, b=0.6} & \textbf{0.3913} & -- \\
+        \texttt{k=1.1, b=0.55} & 0.3901 & --  \\
+        \texttt{k=1.1, b=0.65} & 0.3886 & --  \\
+        \texttt{k=1.3, b=0.5} & 0.3843   & --  \\
+        \texttt{k=1.6, b=0.5} & --   & 0.4240  \\
+        \texttt{k=1.7, b=0.5} & -- & \textbf{0.3561} \\
+        \texttt{k=1.8, b=0.5} & -- & 0.3554  \\
+        \texttt{k=1.9, b=0.5} & -- & 0.3551  \\
+        \texttt{k=2.1, b=0.5} & -- & 0.3535  \\
+        \texttt{k=2.2, b=0.5} & -- & 0.3521  \\
+        \texttt{k=1.7, b=0.4} & -- & 0.3536  \\
+        \texttt{k=1.7, b=0.45} & -- & 0.3559 \\
+        \texttt{k=1.7, b=0.55} & -- & 0.3514 \\
+        \texttt{k=1.7, b=0.6} & -- & 0.3502  \\
+        \hline
+    \end{tabular}
+    \caption{BM25 parameters grid search}
+    \label{tab:bm25_parameters}
+\end{table}
+
+As result, we selected $k=1.1$ and $b=0.6$ for English collection, and $k=1.7$ and $b=0.5$ for Czech collection for the final setup.
+
+\FloatBarrier
+
+\subsection{BM25+ experiments}
+
+We evaluated the BM25+ retrieval model, which is an extension of BM25, results are shown in the Table~\ref{tab:bm25_plus}.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccccc} 
+        \hline
+        
+        \textbf{Parameters} & \multicolumn{2}{c}{\textbf{English}} & \multicolumn{2}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & MAP & P@5 \\ 
+        \hline
+        $\delta=0.0$ & \textbf{0.3913} & 0.4960 & \textbf{0.3561} & 0.4240 \\
+        $\delta=0.5$ & 0.3861 & 0.4640 & 0.3514 & 0.4320 \\
+        $\delta=0.7$ & 0.3864 & 0.4640 & 0.3512 & 0.4320 \\
+        $\delta=0.9$ & 0.3866 & 0.4640 & 0.3474 & 0.4160 \\
+        $\delta=1.0$ & 0.3865 & 0.4560 & 0.3474 & 0.4160 \\
+        $\delta=1.2$ & 0.3854 & 0.4560 & 0.3446 & 0.4080 \\
+        $\delta=1.5$ & 0.3834 & 0.4480 & 0.3420 & 0.4080 \\
+        
+        \hline
+    \end{tabular}
+    \caption{BM25+ parameters grid search}
+    \label{tab:bm25_plus}
+\end{table}
+
+Because BM25+ yielded slightly inferior results compared to the standard BM25 model, it was omitted from the final configuration.
+
+\FloatBarrier
+\subsection{Query config}
+
+As we mentioned before, we used default query config with boosting for exact matching and phrase matching.
+We decided to experiment with different values of boosting for exact matching and phrase matching, we started with searching just by query title, Table~\ref{tab:initial_query_config}
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccccc} 
+        \hline
+        
+        \textbf{Query config} & \multicolumn{2}{c}{\textbf{English}} & \multicolumn{2}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & MAP & P@5 \\ 
+        \hline
+        initial config & 0.3913 & 0.4960 & \textbf{0.3561} & 0.4240 \\
+        title only & \textbf{0.4043} & 0.4560 & 0.3332 & 0.4080 \\
+        
+        \hline
+    \end{tabular}
+    \caption{Initial query configuration}
+    \label{tab:initial_query_config}
+\end{table}
+
+We conducted a series of experiments with different values of boosting for exact matching, as shown in the Table~\ref{tab:exact_boosting}.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccccccc} 
+        \hline
+        
+        \textbf{Parameters} & \multicolumn{2}{c}{\textbf{English}} & \multicolumn{2}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & relative (\% ) & MAP & P@5 & relative (\% )\\ 
+        \hline
+        without boosting & \textbf{0.4043} & 0.4560  & 83 & \textbf{0.3332} & 0.4080 & 82 \\
+        $\text{boost} = 0.5 $ & 0.3795 & 0.4480 & 82 & 0.3428 & 0.4160 & 83 \\
+        $\text{boost} = 1.0 $ & 0.3704 & 0.4400 & 81 & 0.3174 & 0.3920 & 82 \\
+        $\text{boost} = 1.5 $ & 0.3615 & 0.4400 & 80 & 0.3760 & 0.4240 & 82 \\
+        $\text{boost} = 2.0 $ & 0.3595 & 0.4400 & 79 & 0.2892 & 0.3600 & 81 \\
+        
+        \hline
+    \end{tabular}
+    \caption{Exact boosting}
+    \label{tab:exact_boosting}
+\end{table}
+
+We accidentally didn't notice improvement with boosting for Czech, so we skipped it.
+
+Next, We conducted a series of experiments with different values of boosting for phrase matching, as shown in the Table~\ref{tab:phrase_boosting}.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccccccc} 
+        \hline
+        
+        \textbf{Parameters} & \multicolumn{3}{c}{\textbf{English}} & \multicolumn{3}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & relative (\% ) & MAP & P@5 & relative (\% )\\ 
+        \hline
+        $\text{slop}=1, \text{boost}=1.0$ & 0.3914 & 0.4560 & 83 & 0.3551 & 0.4160 & 82 \\
+        $\text{slop}=1, \text{boost}=2.0$ & 0.3900 & 0.4480 & 83 & 0.3534 & 0.4080 & 82 \\
+        $\text{slop}=1, \text{boost}=5.0$ & 0.3887 & 0.4400 & 83 & 0.3525 & 0.3920 & 82 \\
+        $\text{slop}=1, \text{boost}=10.0$ & 0.3880 & 0.4560 & 83 & 0.3499 & 0.3920 & 82 \\
+        $\text{slop}=2, \text{boost}=1.0$  & 0.3979 & 0.4640 & 83 & 0.3575 & 0.4320 & 82 \\
+        $\text{slop}=2, \text{boost}=2.0$  & 0.3963 & 0.4480 & 83 & 0.3578 & 0.4160 & 82 \\
+        $\text{slop}=2, \text{boost}=5.0$  & 0.3918 & 0.4560 & 83 & 0.3553 & 0.4000 & 82 \\
+        $\text{slop}=2, \text{boost}=10.0$ & 0.3911 & 0.4640 & 83 & 0.3527 & 0.4000 & 82 \\
+        $\text{slop}=5, \text{boost}=1.0$  & 0.4288 & 0.488 & 83 & 0.3578 & 0.4240 & 82 \\
+        $\text{slop}=5, \text{boost}=2.0$  & 0.4325 & 0.480 & 83 & 0.3569 & 0.4080 & 82 \\
+        $\text{slop}=5, \text{boost}=3.0$  & 0.4273 & 0.472 & 83 & 0.3576 & 0.4000 & 82 \\
+        $\text{slop}=5, \text{boost}=5.0$  & 0.4258 & 0.456 & 83 & 0.3560 & 0.4000 & 82 \\
+        $\text{slop}=5, \text{boost}=10.0$ & 0.4248 & 0.456 & 83 & 0.3550 & 0.4000 & 82 \\
+        $\text{slop}=10, \text{boost}=1.0$ & 0.4261 & 0.464 & 83 & 0.3556 & 0.4240 & 82 \\
+        $\text{slop}=10, \text{boost}=2.0$ & 0.4239 & 0.440 & 83 & 0.3559 & 0.4160 & 82 \\
+        $\text{slop}=10, \text{boost}=5.0$ & 0.4185 & 0.424 & 83 & 0.3552 & 0.4000 & 82 \\
+        $\text{slop}=10, \text{boost}=10.0$ & 0.4163 & 0.432 & 83 & 0.3546 & 0.4000 & 82 \\
+        $\text{slop}=4, \text{boost}=0.5$ & 0.4309 & 0.488 & 83 & 0.3516 & 0.4240 & 82 \\
+        $\text{slop}=4, \text{boost}=1.0$ & 0.4309 & 0.488 & 83 & 0.3576 & 0.4240 & 82 \\
+        $\text{slop}=4, \text{boost}=1.5$ & 0.4293 & 0.472 & 83 & 0.3577 & 0.4160 & 82 \\
+        $\text{slop}=4, \text{boost}=2.0$ & 0.4285 & 0.4720 & 83 & 0.3564 & 0.4080 & 82 \\
+        $\text{slop}=4, \text{boost}=2.5$ & 0.4274 & 0.4800 & 83 & 0.3569 & 0.4000 & 82 \\
+        $\text{slop}=5, \text{boost}=0.5$ & 0.4325 & 0.4960 & 83 & 0.3516 & 0.4160 & 82 \\ 
+        $\text{slop}=5, \text{boost}=1.0$ & 0.4288 & 0.4880 & 83 & 0.3578 & 0.4240 & 82 \\
+        $\text{slop}=5, \text{boost}=1.5$ & 0.4322 & 0.4880 & 83 & 0.3579 & 0.4160 & 82 \\
+        $\text{slop}=5, \text{boost}=2.0$ & 0.4325 & 0.4800 & 83 & 0.3569 & 0.4080 & 82 \\
+        $\text{slop}=5, \text{boost}=2.5$ & 0.4314 & 0.4720 & 83 & 0.3573 & 0.4000 & 82 \\
+        $\text{slop}=6, \text{boost}=0.5$ & \textbf{0.4339} & 0.4960 & 83 & 0.3517 & 0.4160 & 82 \\
+        $\text{slop}=6, \text{boost}=1.0$ & 0.4311 & 0.4880 & 83 & 0.3579 & 0.4240 & 82 \\
+        $\text{slop}=6, \text{boost}=1.5$ & 0.4336 & 0.4800 & 83 & 0.\textbf{3580} & 0.4160 & 82 \\
+        $\text{slop}=6, \text{boost}=2.0$ & 0.4332 & 0.4720 & 83 & 0.3569 & 0.4080 & 82 \\
+        $\text{slop}=6, \text{boost}=2.5$ & 0.4323 & 0.4720 & 83 & 0.3568 & 0.4000 & 82 \\
+        $\text{slop}=7, \text{boost}=0.5$ & 0.4334 & 0.4960 & 83 & 0.3511 & 0.4160 & 82 \\
+        $\text{slop}=7, \text{boost}=1.0$ & 0.4297 & 0.4720 & 83 & 0.3572 & 0.4240 & 82 \\
+        $\text{slop}=7, \text{boost}=1.5$ & 0.4317 & 0.4720 & 83 & 0.3573 & 0.4240 & 82 \\
+        $\text{slop}=7, \text{boost}=2.0$ & 0.4308 & 0.4640 & 83 & 0.3563 & 0.4160 & 82 \\
+        $\text{slop}=7, \text{boost}=2.5$ & 0.4300 & 0.4640 & 83 & 0.3574 & 0.4080 & 82 \\
+
+        \hline
+    \end{tabular}
+    \caption{Phrase boosting}
+    \label{tab:phrase_boosting}
+\end{table}
+
+We selected $\text{slop}=6$ and $\text{boost}=0.5$ for English collection, and $\text{slop}=6$ and $\text{boost}=1.5$ for Czech collection for the final setup.
+
+\FloatBarrier
+
+\subsection{Reranking}
+
+We utilized \texttt{BAAI/bge-reranker-v2-m3} model for reranking the documents.
+Results were mixed, as shown in the Table~\ref{tab:reranking}.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccccccc} 
+        \hline
+        
+        \textbf{Approach} & \multicolumn{3}{c}{\textbf{English}} & \multicolumn{3}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & relative (\% ) & MAP & P@5 & relative (\% )\\ 
+        \hline
+        without reranking & \textbf{0.4339} & 0.4960 & 83 & 0.3580 & 0.4160 & 82 \\
+        + reranking & \textcolor{red}{0.4180} & 0.4720 & 83 & \textbf{0.4023} & 0.4640 & 82 \\
+
+        \hline
+    \end{tabular}
+    \caption{Reranking with \texttt{BAAI/bge-reranker-v2-m3} model}
+    \label{tab:reranking}
+\end{table}
+
+We will use reranking for Czech collection, but not for English collection in the final setup.
+
+
+\subsection{Pseudo-relevance feedback}
+
+We conducted a series of experiments with pseudo-relevance feedback using Rocchio algorithm, as shown in the Table~\ref{tab:prf}.
+
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccccccc} 
+        \hline
+        
+        \textbf{Parameters} & \multicolumn{3}{c}{\textbf{English}} & \multicolumn{3}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & relative (\% ) & MAP & P@5 & relative (\% )\\ 
+        \hline
+        $k=3, m=5, \beta=0.1$  & 0.4384 & 0.4880 & 84 & 0.4057 & 0.4640 & 84 \\
+        $k=3, m=5, \beta=0.5$  & 0.4340 & 0.4800 & 86 & 0.4081 & 0.4640 & 86 \\
+        $k=3, m=5, \beta=1.0$  & 0.4236 & 0.4640 & 86 & 0.4048 & 0.4720 & 83 \\
+        $k=3, m=10, \beta=0.1$  & 0.4360 & 0.4960 & 85 & 0.4074 & 0.4640 & 85 \\
+        $k=3, m=10, \beta=0.5$  & 0.4091 & 0.4480 & 85 & 0.4115 & 0.4720 & 87 \\
+        $k=3, m=10, \beta=1.0$  & 0.3768 & 0.4480 & 83 & 0.4191 & 0.4800 & 85 \\
+        $k=3, m=20, \beta=0.1$  & 0.4449 & 0.4880 & 86 & 0.4067 & 0.4640 & 84 \\
+        $k=3, m=20, \beta=0.5$  & 0.3843 & 0.4480 & 85 & 0.4136 & 0.4720 & 85 \\
+        $k=3, m=20, \beta=1.0$  & 0.3340 & 0.3920 & 79 & 0.4215 & 0.4800 & 83 \\
+        $k=5, m=5, \beta=0.1$  & 0.4365 & 0.4880 & 84 & 0.4049 & 0.4640 & 84 \\
+        $k=5, m=5, \beta=0.5$  & 0.4341 & 0.4960 & 85 & 0.4066 & 0.4640 & 87 \\
+        $k=5, m=5, \beta=1.0$  & 0.4312 & 0.4960 & 86 & 0.4101 & 0.4720 & 86 \\
+        $k=5, m=10, \beta=0.1$  & 0.4322 & 0.4880 & 84 & 0.4075 & 0.4640 & 85 \\
+        $k=5, m=10, \beta=0.5$  & 0.3772 & 0.4480 & 86 & 0.4112 & 0.4720 & 87 \\
+        $k=5, m=10, \beta=1.0$  & 0.3498 & 0.4240 & 85 & \textbf{0.4219} & 0.4880 & 85 \\
+        $k=5, m=20, \beta=0.1$  & 0.4414 & 0.4880 & 85 & 0.4103 & 0.4640 & 85 \\
+        $k=5, m=20, \beta=0.5$  & 0.3833 & 0.4640 & 85 & 0.4151 & 0.4720 & 87 \\
+        $k=5, m=20, \beta=1.0$  & 0.3505 & 0.4400 & 78 & 0.4199 & 0.4800 & 84 \\
+        $k=10, m=5, \beta=0.1$  & 0.4352 & 0.4880 & 83 & 0.4074 & 0.4640 & 85 \\
+        $k=10, m=5, \beta=0.5$  & 0.4317 & 0.4800 & 83 & 0.4074 & 0.4640 & 85 \\
+        $k=10, m=5, \beta=1.0$  & 0.4301 & 0.4800 & 84 & 0.4058 & 0.4720 & 86 \\
+        $k=10, m=10, \beta=0.1$  & 0.4397 & 0.4880 & 85 & 0.4070 & 0.4640 & 84 \\
+        $k=10, m=10, \beta=0.5$  & 0.4263 & 0.4640 & 87 & 0.4076 & 0.4720 & 86 \\
+        $k=10, m=10, \beta=1.0$  & 0.3993 & 0.4560 & 87 & 0.4145 & 0.4720 & 85 \\
+        $k=10, m=20, \beta=0.1$  & \textbf{0.4456} & 0.4960 & 86 & 0.4105 & 0.4640 & 85 \\
+        $k=10, m=20, \beta=0.5$  & 0.3743 & 0.4480 & 87 & 0.4181 & 0.4720 & 86 \\
+        $k=10, m=20, \beta=1.0$  & 0.3217 & 0.4080 & 80 & 0.4253 & 0.4800 & 82 \\
+        
+
+        \hline
+    \end{tabular}
+    \caption{Pseudo-relevance feedback with Rocchio algorithm}
+    \label{tab:prf}
+\end{table}
+
+We selected $k=10, m=20, \beta=0.1$ for English collection, and $k=5, m=10, \beta=1.0$ for Czech collection for the final setup.
+
+\FloatBarrier
+
+This stage was final for \texttt{Run-1}.
+
+\section{Evolution \texttt{Run-1} $\rightarrow$ \texttt{Run-2}}
+
+For \texttt{Run-2} we used the same configuration for index creation and text processing.
+The primary modification introduced in Run-2 was the query processing strategy.
+Extensive experimentation was conducted, encompassing comprehensive grid searches and various combinations of retrieval techniques.
+The best configuration we found is the following:
+\begin{itemize}
+    \item English: Retrieve document using query title, query description and query narrative with proportions \texttt{3.5 / 2 / 1} respectively. This slightly improved result to MAP 0.4464.
+    \item Czech: Retained the base query configuration from Run-1, but incorporated both the query title and description during the Stage-2 reranking phase.
+    This improved result by 8\% (MAP 0.4219 $\rightarrow$ 0.4561).
+\end{itemize}
+
+\subsection{Final Results}
+
+Table~\ref{tab:final_results} summarizes the overall performance leap from the initial baseline (Run-0) to the fully optimized constrained system (Run-1) and to the final unconstrained system (Run-2).
+
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}[t]{p{3cm}ccccccc} 
+        \hline
+        
+        \textbf{Setup} & \multicolumn{3}{c}{\textbf{English}} & \multicolumn{3}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & relative docs (\%) & MAP & P@5 & relative docs (\% )\\ 
+        \hline
+        \texttt{Run-0} & 0.0635 & 0.1120 & 37 & 0.0535 & 0.0800 & 27 \\
+        \texttt{Run-1} & 0.4456 & 0.4960 & 86 & 0.4219 & 0.4880 & 85 \\
+        \texttt{Run-2} & 0.4464 & 0.5120 & 91 & 0.4556 & 0.5360 & 85 \\
+        \hline
+        
+    \end{tabular}
+    \caption{Final Results}
+    \label{tab:final_results}
+\end{table}
+
+Run-1 outperformed the Run-0 baseline by a factor of 7 for the English collection and 7.8 for the Czech collection in terms of MAP.
+Run-2 is slightly better than Run-1 for English collection, and significantly better for Czech collection (8\% improvement in MAP).
+
+\section{Summary}
+The implemented Information Retrieval system based on ElasticSearch framework demonstrated significant improvements in retrieval performance through the application of BM25 retrieval system, lemmatization/stemming, phrase boosting, reranking, adding pseudo-relevance feedback.
+
+Lemmatization/stemming alone resulted in a substantial increase in MAP scores for both English and Czech collections, while number normalization and \texttt{asciifolding} provided additional, albeit smaller, boosts in performance.
+
+Reranking is a powerful technique that significantly improved the MAP score for the Czech collection, while it had a negative impact on the English collection, which is an interesting finding that warrants further investigation.
+
+Evolution \texttt{Run-0} $\rightarrow$ \texttt{Run-1} $\rightarrow$ \texttt{Run-2} is shown in the Table~\ref{tab:final_evolution}, where we can see the contribution of each technique to the overall performance improvement.
+
+\begin{table}[h]
+    \centering
+    \begin{tabular}[t]{lccccc} 
+        \hline
+        
+        \textbf{Setup} & \multicolumn{2}{c}{\textbf{English}} & \multicolumn{2}{c}{\textbf{Czech}}  \\ 
+        & MAP & P@5 & MAP & P@5 \\ 
+        \hline
+        \texttt{Run-0} & 0.0635 & 0.1120 & 0.0535 & 0.0800 \\
+        + BM25      & 0.1865 & 0.2720 & 0.1775 & 0.2640 \\
+        + lowercase & 0.3100 & 0.4000 & 0.2636 & 0.3200 \\
+        + stopwords & 0.3174 & 0.4000 & - & - \\
+        + lemmatization/stemming & 0.3765 & 0.4560 & 0.3497 & 0.4240 \\
+        + \texttt{asciifolding} & 0.3823 & 0.4640 & - & - \\
+        + BM25 parameters tuning & 0.3913 & 0.4960 & 0.3561 & 0.4240 \\
+        + Just title quering (without additional boosting) & 0.4043 & 0.4560 & 0.3332 & 0.4080 \\
+        + Phrase boosting & 0.4339 & 0.4960 & 0.3580 & 0.4160 \\
+        + Reranking & - & - & 0.4023 & 0.4640 \\
+        + Pseudo-relevance feedback & 0.4456 & 0.4960 & 0.4219 & 0.4880 \\
+        \texttt{Run-1} & 0.4456 & 0.4960 & 0.4219 & 0.4880 \\
+        \texttt{Run-2} & 0.4464 & 0.5120 & 0.4556 & 0.5360\\
+        
+        \hline
+    \end{tabular}
+    \caption{Full \texttt{Run-0} $\rightarrow$ \texttt{Run-2} evolution}
+    \label{tab:final_evolution}
+\end{table}
+
+\FloatBarrier
+
+% References
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}
