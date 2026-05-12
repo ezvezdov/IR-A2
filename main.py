@@ -148,22 +148,23 @@ def retrieve_documents(args):
         query_narrative = process_text(query.narr, args.language)
         
         if args.run_id == "run-0":
+            # Search by title
             search_body = {
                 "query": {
                     "match": {
                         "text": {
                             "query": query_title,
-                            "analyzer": "main_analyzer" # Required to bypass defaults in run-0
+                            "analyzer": "main_analyzer"
                         }
                     }
                 }
             }
-        elif args.run_id == "run-1" or args.run_id == "run-2" and args.language == "cs":
+        elif args.run_id == "run-1" or (args.run_id == "run-2" and args.language == "cs"):
             search_body = {
                 "query": {
                     "bool": {
                         "should": [
-                            # 1. Base Recall: Searches the stemmed 'text' field
+                            # Search by title
                             {
                                 "match": {
                                     "text": {
@@ -171,7 +172,7 @@ def retrieve_documents(args):
                                     }
                                 }
                             },
-                            # 2. Precision Boost: Searches the unstemmed 'text.exact' field
+                            # Exact match boost on title
                             {
                                 "match": {
                                     "text_raw": {
@@ -180,13 +181,13 @@ def retrieve_documents(args):
                                     }
                                 }
                             },
-                            # 3. Phrase Boost: Looks for words next to each other
+                            # Phrase match boosting on title
                             {
                                 "match_phrase": {
                                     "text": {
                                         "query": query_title,
-                                        "slop": args.phrase_bust[0],
-                                        "boost": args.phrase_bust[1]
+                                        "slop": args.phrase_boost[0],
+                                        "boost": args.phrase_boost[1]
                                     }
                                 }
                             }
@@ -195,37 +196,14 @@ def retrieve_documents(args):
                 }
             }
         elif args.run_id == "run-2" and args.language == "en":
-            if args.language == "cs":
-                # t = 5
-                # d = 1
-                # n = 0.5
-                t = 3
-                d = 2
-                n = 1
-            else:
-                t = 3.5
-                d = 2
-                n = 1
-            # if args.language == "en":
-            #     t = 0.5
-            #     d = 0.3
-            #     n = 0.2
-            # elif args.language == "cs":
-            #     t = 0.6
-            #     d = 0.3
-            #     n = 0.1
 
-            # t = 1.0
-            # d = 0.0
-            # n = 0.0
-
-
+            t, d, n = args.query_fields_boost
             
             search_body = {
                 "query": {
                     "bool": {
                         "should": [
-                            # 1. Base Recall: Searches the stemmed 'text' field
+                            # Search by title
                             {
                                 "match": {
                                     "text": {
@@ -234,26 +212,7 @@ def retrieve_documents(args):
                                     }
                                 }
                             },
-                            # 2. Precision Boost: Searches the unstemmed 'text.exact' field
-                            {
-                                "match": {
-                                    "text_raw": {
-                                        "query": query.title,
-                                        "boost": args.exact_boost # 0 by default
-                                    }
-                                }
-                            },
-                            # 3. Phrase Boost: Looks for words next to each other
-                            {
-                                "match_phrase": {
-                                    "text": {
-                                        "query": query_title,
-                                        "slop": args.phrase_bust[0],
-                                        "boost": args.phrase_bust[1]
-                                    }
-                                }
-                            },
-                            # 2. The Description (Medium Priority)
+                            # Search by description
                             {
                                 "match": {
                                     "text": {
@@ -262,7 +221,7 @@ def retrieve_documents(args):
                                     }
                                 }
                             },
-                            # 3. The Narrative/Narrow (Lowest Priority)
+                            # Search by narrative
                             {
                                 "match": {
                                     "text": {
@@ -271,10 +230,44 @@ def retrieve_documents(args):
                                     }
                                 }
                             },
+                            # Exact match boost on title
+                            {
+                                "match": {
+                                    "text_raw": {
+                                        "query": query.title,
+                                        "boost": args.exact_boost
+                                    }
+                                }
+                            },
+                            # Phrase match boosting on title
+                            {
+                                "match_phrase": {
+                                    "text": {
+                                        "query": query_title,
+                                        "slop": args.phrase_boost[0],
+                                        "boost": args.phrase_boost[1]
+                                    }
+                                }
+                            },
+                            
                         ]
                     }
                 }
             }
+        else:
+            # Search by title
+            search_body = {
+                "query": {
+                    "match": {
+                        "text": {
+                            "query": query_title,
+                            "analyzer": "main_analyzer"
+                        }
+                    }
+                }
+            }
+
+
 
         # ==========================================
         # PRF MODULE
@@ -326,7 +319,10 @@ def retrieve_documents(args):
 
         hits = response["hits"]["hits"]
 
+
+        # ==========================================
         # RERANKER
+        # ==========================================
         if args.use_reranker and hits:
             candidate_texts = [hit["_source"]["text_raw"] for hit in hits]
             candidate_docnos = [hit["_source"]["docno"] for hit in hits]
@@ -344,9 +340,9 @@ def retrieve_documents(args):
                 docno = candidate_docnos[i]
                 input = model_inputs[i]
 
+                # Load score if it was precomputed
                 scores_path = os.path.join("saves", "scores", args.run_id, args.language, query.num, docno, "score.npy")
 
-                # if False:
                 if os.path.exists(scores_path):
                     scores[i] = np.load(scores_path)
                 else:
@@ -358,11 +354,12 @@ def retrieve_documents(args):
             scored_docs = list(zip(candidate_docnos, scores))
             scored_docs.sort(key=lambda x: x[1], reverse=True)
             
+            # Write and continue with the next query
             with open(args.output_file, 'a') as file:
                 for new_rank, (docno, score) in enumerate(scored_docs):
                     file.write(f"{query.num} 0 {docno} {new_rank} {score:.4f} {args.run_id}\n")
             continue
-        # ----------------------------------------------------
+        # ==========================================
 
         # Write results to output file
         with open(args.output_file, 'a') as file:
@@ -431,73 +428,35 @@ def init(args):
         if args.language == "en":
             print("Using run-1 settings from config/run1.json for English language.")
             args.use_reranker = False
-            args.phrase_bust = (6, 0.5) # (slop, boost)
+            args.phrase_boost = (6, 0.5) # (slop, boost)
             args.prf_parameters = (10, 20, 0.1) # (k, m, beta)
 
         if args.language == "cs":
             print("Using run-1 settings from config/run1_cs.json for Czech language.")
             args.use_reranker = True
-            args.phrase_bust = (6, 1.5) # (slop, boost)
+            args.phrase_boost = (6, 1.5) # (slop, boost)
             args.prf_parameters = (5, 10, 1.0) # (k, m, beta)
  
         if args.use_reranker:
             device = "cuda" if torch.cuda.is_available() else "cpu"
             reranker_model = "BAAI/bge-reranker-v2-m3"
             reranker = FlagReranker(reranker_model, use_fp16=True, device=device)
-    elif args.run_id == "run-2":
-        # args.use_reranker = True
+    elif args.run_id == "run-2" and args.language == "en":
+        print("Using run-2 settings from config/run1.json for English language.")
         
         args.config = f"config/run1_{args.language}.json"
 
         args.lemmatization_both = True
-        # args.use_prf = True
+        args.use_prf = False
+        args.use_reranker = False
 
+        args.query_fields_boost = (3.5, 2, 1)
 
-        if args.language == "en":
-            print("Using run-2 settings from config/run1.json for English language.")
-            args.config = "config/run1_en.json"
-            # args.phrase_bust = (6, 0.5) # (slop, boost)
-            # args.prf_parameters = (10, 20, 0.1) # (k, m, beta)
-
-        elif args.language == "cs":
-            print("Using run-2 settings from config/run1_cs.json for Czech language.")
-            args.config = "config/run1_cs.json"
-            # args.phrase_bust = (6, 1.5) # (slop, boost)
-            # args.prf_parameters = (5, 10, 1.0) # (k, m, beta)
-            #  args.prf_parameters = (3, 20, 0.25) # (k, m, beta)
-        
-        
-            
-            # args.phrase_bust = (6, 0.5) # (slop, boost)
         
         if args.use_reranker:
             device = "cuda" if torch.cuda.is_available() else "cpu"
             reranker_model = "BAAI/bge-reranker-v2-m3"
             reranker = FlagReranker(reranker_model, use_fp16=True, device=device)
-    # elif args.run_id == "run-2":
-    
-    #     args.config = f"config/run1_{args.language}.json"
-
-    #     args.lemmatization_both = True
-    #     args.exact_boost = 0
-    #     args.use_prf = True
-
-    #     if args.language == "en":
-    #         print("Using run-1 settings from config/run1.json for English language.")
-    #         args.use_reranker = False
-    #         args.phrase_bust = (6, 0.5) # (slop, boost)
-    #         args.prf_parameters = (10, 20, 0.1) # (k, m, beta)
-
-    #     if args.language == "cs":
-    #         print("Using run-1 settings from config/run1_cs.json for Czech language.")
-    #         args.use_reranker = True
-    #         args.phrase_bust = (6, 1.5) # (slop, boost)
-    #         args.prf_parameters = (5, 10, 1.0) # (k, m, beta)
- 
-    #     if args.use_reranker:
-    #         device = "cuda" if torch.cuda.is_available() else "cpu"
-    #         reranker_model = "BAAI/bge-reranker-v2-m3"
-    #         reranker = FlagReranker(reranker_model, use_fp16=True, device=device)
 
     else:
         print("Unknown run_id.")
@@ -546,9 +505,10 @@ if __name__ == "__main__":
     args_parser.add_argument("--use_reranker", default=False, action="store_true", help="Use Neural-Network-based reranker.")
     args_parser.add_argument("--use_saved_index", default=False, action="store_true", help="Use existing ElasticSearch index.")
     args_parser.add_argument("--use_prf", default=False, action="store_true", help="Use Pseudo Relevance Feedback")
-    args_parser.add_argument("--prf_parameters", default=(0,0,0), type=tuple, help="Parameters of Pseudo Relevance Feedback, tuple of (k, m, beta) where k is the number of top documents to consider for PRF, m is the number of expansion terms to add, beta is the boost parameter.")
-    args_parser.add_argument("--phrase_bust", default=(0,0), type=tuple, help="Use boosting of query's phrase mathing with document text.")
-    args_parser.add_argument("--exact_boost", default=0, action="store_true", help="Use boosting of exact (not lemmatized/stemmed) query text.")
+    args_parser.add_argument("--prf_parameters", default=(0,0,0), type=float, nargs='+', help="Parameters of Pseudo Relevance Feedback, tuple of (k, m, beta) where k is the number of top documents to consider for PRF, m is the number of expansion terms to add, beta is the boost parameter.")
+    args_parser.add_argument("--phrase_boost", default=(0,0), type=float, nargs='+', help="Use boosting of query's phrase mathing with document text.")
+    args_parser.add_argument("--exact_boost", default=0, type=float, help="Use boosting of exact (not lemmatized/stemmed) query text.")
+    args_parser.add_argument("--query_fields_boost", default=(1,0,0), type=float, nargs='+', help="Use different boosts for different query fields (title, description, narrative). Tuple of 3 numbers representing the boost for each field.")
 
     args = args_parser.parse_args()
 
